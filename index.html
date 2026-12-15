@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="zh-Hant"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>線上點單</title>
+<!-- 只准連到店家的 Supabase（點單雲端）；其他外部連線一律擋（GitHub Pages 不能設標頭，改用 meta） -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src https://mfdamsimwissqibmzkcx.supabase.co; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<link rel="icon" href="logo.png">
+<link rel="stylesheet" href="theme.css">
+<!-- 外觀比照豆花收銀台（店主 2026-12-14）：配色由 tool/export_web_assets_test.dart 從收銀台主題匯出（theme.css），
+     商品插圖同收銀台（/icons/*.png）。版面對照 pos_page.dart：AppBar primaryContainer＋圓形 LOGO、
+     分類 ChoiceChip（選中 primary）、商品卡 secondaryContainer＋價格 primary、購物車標題 tertiaryContainer。 -->
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,"Noto Sans TC","Microsoft JhengHei",sans-serif;color:var(--on-surface);background:var(--surface)}
+.appbar{position:sticky;top:0;z-index:5;background:var(--primary-container);color:var(--on-primary-container);padding:10px 16px;display:flex;align-items:center;gap:10px}
+.appbar img{width:40px;height:40px;border-radius:50%;background:#fff;object-fit:cover}
+.appbar .name{font-size:20px;font-weight:700;flex:1}
+.where{font-weight:700;font-size:15px;background:var(--surface);color:var(--primary);border-radius:999px;padding:4px 12px;white-space:nowrap}
+.cats{position:sticky;top:60px;z-index:4;background:var(--surface-container-highest);display:flex;gap:8px;overflow-x:auto;padding:8px 12px}
+.chip{flex:none;border:1.5px solid var(--outline-variant);background:var(--surface);color:var(--on-surface);border-radius:8px;padding:7px 14px;font-size:15px;font-family:inherit}
+.chip.on{background:var(--primary);border-color:var(--primary);color:var(--on-primary)}
+.chip[disabled]{opacity:.4}
+.notice{margin:12px;padding:12px 14px;border-radius:12px;background:var(--secondary-container);color:var(--on-secondary-container);font-size:14px}
+.notice.closed{background:#ffdad6;color:#410002;font-size:16px;font-weight:700;text-align:center}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;padding:12px 12px 120px}
+.card{position:relative;border:0;border-radius:12px;background:var(--secondary-container);color:var(--on-surface);padding:12px 8px;display:flex;flex-direction:column;align-items:center;gap:4px;font-family:inherit;min-height:150px;justify-content:center}
+.card img{width:64px;height:64px}.card .em{font-size:44px;line-height:64px}
+.card .n{font-size:15px;font-weight:600;text-align:center}.card .p{font-size:17px;font-weight:700;color:var(--primary)}
+.card.sold{background:var(--surface-container-highest)}.card.sold>*{opacity:.4}
+.card .soldtag{position:absolute;opacity:1;background:rgba(0,0,0,.54);color:#fff;font-weight:700;border-radius:8px;padding:4px 12px}
+.bar{position:fixed;left:0;right:0;bottom:0;background:var(--tertiary-container);color:var(--on-tertiary-container);padding:12px 16px calc(12px + env(safe-area-inset-bottom));display:flex;gap:12px;align-items:center;box-shadow:0 -2px 8px rgba(0,0,0,.08)}
+.bar .sum{flex:1;font-size:16px;font-weight:700}.bar .sum b{font-size:22px}
+.btn{border:0;border-radius:999px;background:var(--primary);color:var(--on-primary);font-size:17px;font-weight:600;padding:13px 20px;font-family:inherit}
+.btn.ghost{background:transparent;color:var(--primary);border:1px solid var(--outline-variant)}.btn[disabled]{opacity:.38}
+.sheet{position:fixed;inset:0;background:rgba(0,0,0,.4);display:none;z-index:10;align-items:flex-end}
+.sheet.on{display:flex}
+.panel{background:var(--surface-container);width:100%;max-height:90vh;overflow:auto;border-radius:28px 28px 0 0;padding:18px 16px calc(16px + env(safe-area-inset-bottom))}
+.panel h2{margin:0 0 4px;font-size:22px;display:flex;align-items:center;gap:10px}.panel h2 img{width:44px;height:44px}
+.grp{margin-top:14px}.grp>div:first-child{font-weight:700;margin-bottom:6px}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.hint{color:var(--on-surface-variant);font-size:13px}.err{color:var(--error);font-size:14px;margin-top:8px}
+.line{display:flex;justify-content:space-between;gap:8px;padding:10px 0;border-bottom:1px solid var(--outline-variant)}
+.line .d{color:var(--on-surface-variant);font-size:13px}.x{border:0;background:none;color:var(--error);font-size:14px;font-family:inherit}
+.big{font-size:64px;font-weight:800;color:var(--primary);text-align:center;margin:6px 0}
+.center{text-align:center}
+.row{display:flex;gap:10px;margin-top:18px}.row .btn{flex:1}.row .btn.main{flex:2}
+</style></head><body>
+<div class="appbar"><img src="logo.png" alt=""><div class="name" id="shop">線上點單</div><div class="where" id="where"></div></div>
+<div class="cats" id="cats"></div>
+<div id="notice"></div>
+<main class="grid" id="list"></main>
+<div class="bar" id="bar"><div class="sum">🛒 <span id="cnt">0</span> 項・<b id="tot">$0</b></div><button class="btn" id="go" disabled>查看並送出</button></div>
+<div class="sheet" id="sheet"><div class="panel" id="panel"></div></div>
+<script>
+let M, cat, cart = [], audio;
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const money = n => '$' + Math.round(n);
+// QR 點單雲端（Supabase）。publishable key 本來就公開；客人只能呼叫 get_menu / place_order / order_status
+// 三個函式（qr_server/supabase/schema.sql），讀不到任何資料表。
+const SB = {url: 'https://mfdamsimwissqibmzkcx.supabase.co', key: 'sb_publishable_zodRpCGizuZmJ9n36-JozA_-WCX4VyX'};
+async function rpc(fn, args) {
+  const r = await fetch(`${SB.url}/rest/v1/rpc/${fn}`, {method: 'POST', body: JSON.stringify(args || {}),
+    headers: {apikey: SB.key, 'Content-Type': 'application/json'}});
+  let data = null; try { data = await r.json(); } catch (e) {}
+  return {ok: r.ok, data, error: (data && data.message) || '送出失敗'};
+}
+const TABLE = (t => /^[0-9A-Za-z-]{1,8}$/.test(t || '') ? t : null)(new URLSearchParams(location.search).get('t'));   // 只收簡單桌號，擋 ?t= 注入（紅軍 2026-12-14）   // 桌號 QR 帶 ?t=3；櫃台外帶 QR 沒有
+const icon = (p, big) => p.icon && p.icon.startsWith('[ART]') ? `<img src="icons/${esc(p.icon.slice(5))}.png" alt="">`
+  : p.icon && !p.icon.startsWith('[IMG]') ? `<span class="em">${esc(p.icon)}</span>` : `<img src="logo.png" alt="">`;
+// 計價與收銀台 order_calculator.dart 相同（只作顯示；以櫃台結帳為準）
+function surcharges(p, tops) {
+  const res = tops.map(() => 0), reg = []; let seen = 0;
+  tops.forEach((t, i) => { if (p.includedToppingId && t.id === p.includedToppingId) res[i] = seen++ === 0 ? 0 : p.includedExtraAdd; else reg.push(i); });
+  const sav = t => t.extraAdd - (t.isPremium ? t.premiumBaseAdd : 0);
+  reg.sort((a, b) => (sav(tops[a]) - sav(tops[b])) || (a - b));
+  reg.forEach((i, k) => { const t = tops[i]; res[i] = k < p.freeToppingCount ? (t.isPremium ? t.premiumBaseAdd : 0) : t.extraAdd; });
+  return res;
+}
+function parseChoice(raw) { const m = raw.trim().match(/^(.*?)\s*\+\s*(\d+(?:\.\d+)?)$/); return !m || !m[1] ? {label: raw.trim(), add: 0} : {label: m[1].trim(), add: +m[2]}; }
+function itemPrice(it) {
+  const p = M.P[it.productId]; const add = it.choice ? (parseChoice((p.requiredChoices || '').split('|').find(c => parseChoice(c).label === it.choice) || '').add) : 0;
+  if (it.noToppings) return Math.max(p.price - p.noToppingsDiscount, 0) + add;
+  return p.price + surcharges(p, it.toppingIds.map(id => M.T[id])).reduce((a, b) => a + b, 0) + add;
+}
+const total = () => Math.round(cart.reduce((a, it) => a + itemPrice(it), 0));
+function renderBar() { $('#cnt').textContent = cart.length; $('#tot').textContent = money(total()); $('#go').disabled = !cart.length || !M.open; }
+function renderNotice() {
+  $('#notice').innerHTML = !M.open ? '<div class="notice closed">目前暫停線上點單，請至櫃台點餐</div>'
+    : `<div class="notice">${TABLE ? `內用・桌號 <b>${esc(TABLE)}</b>：點完請到櫃台付款，餐點會送到您的桌上` : '外帶：點完請到櫃台付款，付款後依號碼取餐'}</div>`;
+}
+function renderCats() {
+  $('#cats').innerHTML = M.categories.map(c => `<button class="chip ${c.id === cat ? 'on' : ''}" data-c="${esc(c.id)}">${esc(c.name)}</button>`).join('');
+  document.querySelectorAll('#cats .chip').forEach(b => b.onclick = () => { cat = b.dataset.c; renderCats(); renderList(); });
+}
+function renderList() {
+  $('#list').innerHTML = M.products.filter(p => p.categoryId === cat).map(p =>
+    `<button class="card ${p.isSoldOut ? 'sold' : ''}" data-p="${esc(p.id)}" ${p.isSoldOut || !M.open ? 'disabled' : ''}>${icon(p)}<div class="n">${esc(p.name)}</div><div class="p">${money(p.price)}</div>${p.isSoldOut ? '<div class="soldtag">已售完</div>' : ''}</button>`).join('')
+    || '<p class="hint">此分類目前沒有商品</p>';
+  document.querySelectorAll('.card[data-p]').forEach(b => b.onclick = () => openItem(b.dataset.p));
+}
+function chips(name, opts, cur, dis) { return `<div class="chips">${opts.map(o => `<button class="chip ${o === cur ? 'on' : ''}" data-g="${name}" data-v="${esc(o)}" ${dis ? 'disabled' : ''}>${esc(o)}</button>`).join('')}</div>`; }
+function openItem(pid) {
+  const p = M.P[pid];
+  const st = {productId: pid, temp: p.fixedTemp || '冰', sugar: '正常甜', ice: '正常冰', toppingIds: [], noToppings: false, choice: null};
+  const choices = p.requiredChoices ? p.requiredChoices.split('|').map(parseChoice) : [];
+  function draw(err) {
+    const tops = M.toppings.filter(t => (!t.addonForProductId || t.addonForProductId === pid) && (!t.isIceOnly || st.temp === '冰'));
+    st.toppingIds = st.toppingIds.filter(id => tops.some(t => t.id === id));
+    $('#panel').innerHTML = `<h2>${icon(p)}${esc(p.name)}</h2><div class="hint">${money(p.price)}${p.freeToppingCount ? `，含 ${p.freeToppingCount} 樣配料，超過另計` : ''}</div>
+      ${choices.length ? `<div class="grp"><div>口味（必選）</div><div class="chips">${choices.map(c => `<button class="chip ${st.choice === c.label ? 'on' : ''}" data-g="choice" data-v="${esc(c.label)}">${esc(c.label)}${c.add ? ` +${c.add}` : ''}</button>`).join('')}</div></div>` : ''}
+      ${p.hasTempOptions && !p.fixedTemp ? `<div class="grp"><div>冰／熱</div>${chips('temp', ['冰', '熱'], st.temp)}</div>` : `<div class="hint" style="margin-top:10px">本品固定${esc(st.temp)}的</div>`}
+      <div class="grp"><div>甜度</div>${chips('sugar', M.sugarLevels, st.sugar)}</div>
+      ${st.temp === '冰' ? `<div class="grp"><div>冰量</div>${chips('ice', M.iceLevels, st.ice)}</div>` : ''}
+      ${tops.length ? `<div class="grp"><div>配料 <span class="hint">已選 ${st.toppingIds.length}</span></div><div class="chips">${tops.map(t => `<button class="chip ${st.toppingIds.includes(t.id) ? 'on' : ''}" data-g="top" data-v="${esc(t.id)}" ${t.isSoldOut || st.noToppings ? 'disabled' : ''}>${esc(t.name)}${t.isSoldOut ? '（售完）' : ''}</button>`).join('')}</div>
+      ${p.allowNoToppings ? `<div class="chips" style="margin-top:8px"><button class="chip ${st.noToppings ? 'on' : ''}" data-g="none">不要料（-${p.noToppingsDiscount}）</button></div>` : ''}</div>` : ''}
+      ${err ? `<div class="err">${esc(err)}</div>` : ''}
+      <div class="row"><button class="btn ghost" id="cx">取消</button><button class="btn main" id="ok">加入購物車 ${money(itemPrice(st))}</button></div>`;
+    document.querySelectorAll('#panel .chip').forEach(b => b.onclick = () => {
+      const g = b.dataset.g, v = b.dataset.v;
+      if (g === 'top') st.toppingIds = st.toppingIds.includes(v) ? st.toppingIds.filter(x => x !== v) : [...st.toppingIds, v];
+      else if (g === 'none') { st.noToppings = !st.noToppings; if (st.noToppings) st.toppingIds = []; }
+      else st[g] = v;
+      draw();
+    });
+    $('#cx').onclick = () => $('#sheet').classList.remove('on');
+    $('#ok').onclick = () => { if (choices.length && !st.choice) return draw('請先選口味'); cart.push({...st}); $('#sheet').classList.remove('on'); renderBar(); };
+  }
+  draw(); $('#sheet').classList.add('on');
+}
+function desc(it) { return [it.choice, it.temp, it.sugar === '正常甜' ? '' : it.sugar, it.temp === '冰' && it.ice !== '正常冰' ? it.ice : '', it.noToppings ? '不要料' : it.toppingIds.map(id => M.T[id].name).join('、')].filter(Boolean).join('・'); }
+const uuid = () => crypto.randomUUID ? crypto.randomUUID() : '10000000-1000-4000-8000-100000000000'.replace(/[018]/g, c => (c ^ crypto.getRandomValues(new Uint8Array(1))[0] & 15 >> c / 4).toString(16));
+function openCart() {
+  let spoon = true, err = '';
+  const id = localStorage.pendingOrderId || (localStorage.pendingOrderId = uuid());
+  function draw() {
+    $('#panel').innerHTML = `<h2>確認訂單・${TABLE ? `內用 桌 ${esc(TABLE)}` : '外帶'}</h2>${cart.map((it, i) => `<div class="line"><div><div>${esc(M.P[it.productId].name)}</div><div class="d">${esc(desc(it))}</div></div><div>${money(itemPrice(it))} <button class="x" data-i="${i}">刪除</button></div></div>`).join('')}
+      ${TABLE ? '' : `<div class="grp"><div>湯匙</div>${chips('spoon', ['要湯匙', '不要湯匙'], spoon ? '要湯匙' : '不要湯匙')}</div>`}
+      <div class="line"><b>合計</b><b>${money(total())}</b></div><div class="hint">金額以櫃台結帳為準。送出後請到櫃台付款。</div>
+      ${err ? `<div class="err">${esc(err)}</div>` : ''}
+      <div class="row"><button class="btn ghost" id="cx">繼續點</button><button class="btn main" id="ok" ${cart.length ? '' : 'disabled'}>送出訂單</button></div>`;
+    document.querySelectorAll('#panel .x').forEach(b => b.onclick = () => { cart.splice(+b.dataset.i, 1); renderBar(); draw(); });
+    document.querySelectorAll('#panel .chip').forEach(b => b.onclick = () => { spoon = b.dataset.v === '要湯匙'; draw(); });
+    $('#cx').onclick = () => $('#sheet').classList.remove('on');
+    $('#ok').onclick = async () => {
+      $('#ok').disabled = true; $('#ok').textContent = '送出中…';
+      try { audio = audio || new (window.AudioContext || window.webkitAudioContext)(); audio.resume(); } catch (e) {}
+      try {
+        const r = await rpc('place_order', {p: {clientOrderId: id, tableNo: TABLE, spoon: !TABLE && spoon, total: total(), items: cart}});
+        if (!r.ok) { err = r.error; return draw(); }
+        const o = r.data;
+        delete localStorage.pendingOrderId; cart = []; renderBar(); track(o.id);
+      } catch (e) { err = '網路不穩，請再按一次（不會重複下單）'; draw(); }
+    };
+  }
+  draw(); $('#sheet').classList.add('on');
+}
+function beep() { try { const g = audio.createGain(); g.gain.value = .3; g.connect(audio.destination); [[880, 0], [1175, .3]].forEach(([f, t]) => { const o = audio.createOscillator(); o.frequency.value = f; o.connect(g); o.start(audio.currentTime + t); o.stop(audio.currentTime + t + .3); }); } catch (e) {} }
+function track(id) {
+  history.replaceState(null, '', location.pathname + '?' + new URLSearchParams({...(TABLE ? {t: TABLE} : {}), order: id}));
+  let last = null, timer = null;
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && last === 'pending') { clearTimeout(timer); tick(); } });
+  async function tick() {
+    let o; try { const r = await rpc('order_status', {oid: id}); if (!r.ok || !r.data) throw 0; o = r.data; }
+    catch (e) { timer = setTimeout(tick, 3000); return; }
+    if (last === 'pending' && o.status === 'accepted') {
+      document.title = `🔔 ${o.tableNo ? '已接單' : '取餐號 ' + o.pickupNo}`;
+      if (navigator.vibrate) navigator.vibrate([300, 150, 300, 150, 600]);
+      if (audio) beep();
+    }
+    last = o.status;
+    const again = `<button class="btn ghost" style="width:100%;margin-top:16px" id="again">再點一單</button>`;
+    $('#panel').innerHTML = (o.status === 'accepted'
+      ? (o.tableNo
+        ? `<div class="center"><div>已收款，開始製作</div><div class="big">桌 ${esc(o.tableNo)}</div><div class="hint">餐點會送到您的桌上・訂單 #${esc(String(o.pickupNo ?? '').padStart(3, '0'))}</div></div>`
+        : `<div class="center"><div>已收款，您的取餐號碼</div><div class="big">${esc(String(o.pickupNo ?? '').padStart(3, '0'))}</div><div class="hint">叫號時請到櫃台取餐</div></div>`)
+      : o.status === 'rejected' ? `<div class="center"><h2 style="justify-content:center">訂單未成立</h2><div class="hint">${esc(o.reason || '')}，請到櫃台洽詢</div></div>`
+      : `<div class="center"><h2 style="justify-content:center">訂單已送出</h2><div>請到櫃台付款 <b>${money(o.total)}</b></div><div class="hint" style="margin-top:8px">付款後手機會震動並顯示${o.tableNo ? '確認' : '取餐號碼'}，請留在這個頁面</div></div>`) + again;
+    $('#again').onclick = () => { location.href = location.pathname + (TABLE ? '?t=' + encodeURIComponent(TABLE) : ''); };
+    $('#sheet').classList.add('on');
+    if (o.status === 'pending') timer = setTimeout(tick, 2000);
+  }
+  tick();
+}
+$('#go').onclick = openCart;
+$('#where').textContent = TABLE ? `內用 桌 ${TABLE}` : '外帶';
+async function load() {
+  let r; try { r = await rpc('get_menu'); } catch (e) { r = {ok: false}; }
+  if (!r.ok || !r.data || !r.data.products.length) { $('#notice').innerHTML = '<div class="notice closed">目前暫停線上點單，請至櫃台點餐</div>'; return setTimeout(load, 15000); }
+  const m = r.data; const first = !M;
+  M = m; M.P = Object.fromEntries(m.products.map(p => [p.id, p])); M.T = Object.fromEntries(m.toppings.map(t => [t.id, t]));
+  if (!cat || !M.categories.some(c => c.id === cat)) cat = M.categories[0]?.id;
+  if (m.shopName) { $('#shop').textContent = m.shopName; document.title = m.shopName + ' 線上點單'; }
+  renderCats(); renderList(); renderNotice(); renderBar();
+  if (first) { const q = new URLSearchParams(location.search).get('order'); if (q) track(q); }
+  setTimeout(load, 30000);   // 售完、暫停點單的狀態每 30 秒更新
+}
+load();
+</script></body></html>

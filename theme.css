@@ -1,0 +1,18 @@
+/* 由 tool/export_web_assets_test.dart 產生，勿手改。來源：main.dart seedColor #e8a87c */
+:root{
+  --primary:#8a5022;
+  --on-primary:#ffffff;
+  --primary-container:#ffdcc6;
+  --on-primary-container:#6e390c;
+  --tertiary-container:#e5e6ae;
+  --on-tertiary-container:#47491f;
+  --secondary-container:#ffdcc6;
+  --on-secondary-container:#5b412f;
+  --surface:#fff8f5;
+  --surface-container:#fbebe2;
+  --surface-container-highest:#f0dfd6;
+  --on-surface:#221a15;
+  --on-surface-variant:#52443b;
+  --outline-variant:#d7c3b7;
+  --error:#ba1a1a;
+}
