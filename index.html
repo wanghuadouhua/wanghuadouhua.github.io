@@ -70,8 +70,9 @@ const icon = (p, big) => p.icon && p.icon.startsWith('[ART]') ? `<img src="icons
   : p.icon && !p.icon.startsWith('[IMG]') ? `<span class="em">${esc(p.icon)}</span>` : `<img src="logo.png" alt="">`;
 // 計價與收銀台 order_calculator.dart 相同（只作顯示；以櫃台結帳為準）
 function surcharges(p, tops) {
-  const res = tops.map(() => 0), reg = []; let seen = 0;
-  tops.forEach((t, i) => { if (p.includedToppingId && t.id === p.includedToppingId) res[i] = seen++ === 0 ? 0 : p.includedExtraAdd; else reg.push(i); });
+  const res = tops.map(() => 0), reg = [], extra = []; let seen = 0;
+  tops.forEach((t, i) => { if (p.includedToppingId && t.id === p.includedToppingId) { if (seen++ > 0) extra.push(i); } else reg.push(i); });
+  extra.forEach((i, k) => { res[i] = k < p.freeToppingCount - reg.length ? 0 : p.includedExtraAdd; });  // 附贈配料第 2 份起先用剩下的免費位（2026-12-18）
   const sav = t => t.extraAdd - (t.isPremium ? t.premiumBaseAdd : 0);
   reg.sort((a, b) => (sav(tops[a]) - sav(tops[b])) || (a - b));
   reg.forEach((i, k) => { const t = tops[i]; res[i] = k < p.freeToppingCount ? (t.isPremium ? t.premiumBaseAdd : 0) : t.extraAdd; });
